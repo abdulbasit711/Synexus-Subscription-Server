@@ -2,7 +2,7 @@ import { addDays } from "./time";
 import { Business, Entitlement, Installation, Plan } from "./models";
 import { deriveStatus } from "./contracts";
 import { signEntitlement } from "./crypto";
-import { supportActive, planFeatures } from "./catalog";
+import { supportActive, planFeatures, withoutRetiredFeatures } from "./catalog";
 
 export async function issueEntitlement(installationId: string, allowRevoked = false) {
   const installation = await Installation.findById(installationId);
@@ -11,6 +11,7 @@ export async function issueEntitlement(installationId: string, allowRevoked = fa
   if (!business) throw new Error("Business not found");
   const plan = await Plan.findOne({ key: business.planKey });
   const features = planFeatures({ key: business.planKey, features: business.grantedFeatures.length ? business.grantedFeatures : plan?.features });
+  const addOns = withoutRetiredFeatures(business.grantedAddOns);
   const now = new Date();
   if (business.contractVersion === 2) {
     const supported = supportActive(business.supportExpiresAt, now);
@@ -20,7 +21,7 @@ export async function issueEntitlement(installationId: string, allowRevoked = fa
       version: 2, revision: business.revision, businessId: String(business._id), installationId: String(installation._id),
       deploymentId: installation.deploymentId, localBusinessId: installation.localBusinessId, businessName: business.name,
       planKey: business.planKey, userLimit: business.userLimit, features,
-      addOns: business.grantedAddOns, status, accessStatus: status === "active" ? "active" : "read_only",
+      addOns, status, accessStatus: status === "active" ? "active" : "read_only",
       supportStatus: supported ? "active" : "expired", supportExpiresAt: business.supportExpiresAt?.toISOString() || null,
       expiryPolicy: business.expiryPolicy, annualSupportPrice: business.annualSupportPrice, installationPrice: business.installationPrice,
       requestedPlan: business.requestedPlan ? { id: business.requestedPlan.id, planKey: business.requestedPlan.planKey, userLimit: business.requestedPlan.userLimit } : null,
@@ -39,7 +40,7 @@ export async function issueEntitlement(installationId: string, allowRevoked = fa
     planKey: business.planKey, billingType: business.billingType, status, paidThrough: business.paidThrough?.toISOString() || null,
     price: business.negotiatedPrice ?? (business.billingType === "annual" ? plan?.annualPrice : plan?.monthlyPrice) ?? null,
     currency: "PKR", features,
-    addOns: business.grantedAddOns, userLimit: business.userLimit || plan?.userLimit || 1, productEdition: business.productEdition,
+    addOns, userLimit: business.userLimit || plan?.userLimit || 1, productEdition: business.productEdition,
     issuedAt: now.toISOString(), offlineValidUntil: offlineValidUntil?.toISOString() || null
   };
   const token = signEntitlement(payload);

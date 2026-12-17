@@ -3,7 +3,7 @@ import { test, describe, before, after } from 'node:test';
 import { randomUUID, generateKeyPairSync, sign, createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { NextRequest } from 'next/server';
-import { upgradeCharge, supportActive, ensureDefaultPlans, planFeatures, PREMIUM_FEATURES, ENTERPRISE_FEATURES } from './catalog';
+import { upgradeCharge, supportActive, ensureDefaultPlans, planFeatures, withoutRetiredFeatures, PREMIUM_FEATURES, ENTERPRISE_FEATURES } from './catalog';
 import { registrationSchema, registerBusiness, paymentSchema, renewSupport, changePlan, deleteBusiness, deletionSchema } from './management';
 import { Business, Installation, Plan, ActivationCode, ManualPayment, SubscriptionEvent } from './models';
 import { claimInstallation, completeProvisioning, provisioningManifest } from './provisioning';
@@ -30,6 +30,16 @@ test('blank legacy catalogs supply included plan features while explicit selecti
   assert.deepEqual(planFeatures({ key: 'premium', features: [] }), PREMIUM_FEATURES);
   assert.deepEqual(planFeatures({ key: 'enterprise' }), ENTERPRISE_FEATURES);
   assert.deepEqual(planFeatures({ key: 'premium', features: ['advancedReports'] }), ['advancedReports', 'cloudBackup']);
+});
+
+test('retired chatbot is excluded from default and historical plan catalogs', () => {
+  assert.equal(PREMIUM_FEATURES.includes('aiChatbot'), false);
+  assert.equal(ENTERPRISE_FEATURES.includes('aiChatbot'), false);
+  const plan = { key: 'premium', features: ['aiChatbot', 'advancedReports'] };
+  assert.deepEqual(planFeatures(plan), ['advancedReports', 'cloudBackup']);
+  assert.deepEqual(plan.features, ['aiChatbot', 'advancedReports']);
+  assert.deepEqual(withoutRetiredFeatures(['aiChatbot', 'cloudBackup']), ['cloudBackup']);
+  assert.deepEqual(withoutRetiredFeatures(null), []);
 });
 const integration = process.env.MONGODB_URI?.includes('/pandas_license_test_') ? describe : describe.skip;
 integration('Synexus transactions and provisioning', () => {
@@ -164,7 +174,7 @@ integration('Synexus transactions and provisioning', () => {
   test('support expiry policies produce distinct ERP access and revoked bindings issue a signed suspension', async () => {
     const created = await register(); const id = String(created.business._id); const installationId = await claim(created.activationCode).execute(); await completeProvisioning(installationId);
     await Business.updateOne({ _id: id }, { $set: { supportExpiresAt: new Date(0), expiryPolicy: 'keep_working' } });
-    const ongoing = await issueEntitlement(installationId); assert.equal(ongoing.entitlement.status, 'active'); assert.equal(ongoing.entitlement.supportStatus, 'expired');
+    const ongoing = await issueEntitlement(installationId); assert.equal(ongoing.entitlement.status, 'active'); assert.ok('supportStatus' in ongoing.entitlement); assert.equal(ongoing.entitlement.supportStatus, 'expired');
     await Business.updateOne({ _id: id }, { $set: { expiryPolicy: 'read_only' } }); assert.equal((await issueEntitlement(installationId)).entitlement.status, 'expired');
     await Installation.updateOne({ _id: installationId }, { $set: { status: 'revoked' } }); assert.equal((await issueEntitlement(installationId, true)).entitlement.status, 'suspended');
   });
