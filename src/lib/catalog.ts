@@ -4,7 +4,7 @@ export const PLAN_KEYS = ["basic", "premium", "enterprise"] as const;
 export const PREMIUM_FEATURES = ["advancedReports", "productAnalytics", "advancedBarcodeDesigns", "whatsappMessages", "whatsappDailySummary", "cloudBackup"];
 export const ENTERPRISE_FEATURES = [...PREMIUM_FEATURES, "removeWatermark", "customThermalLogo", "weeklyCustomerReminders"];
 export const DEFAULT_PLANS = [
-  { key: "basic", name: "Basic", installationPrice: 20000, annualPrice: 10000, monthlyPrice: 0, userLimit: 1, features: [] },
+  { key: "basic", name: "Essential", installationPrice: 20000, annualPrice: 10000, monthlyPrice: 0, userLimit: 1, features: [] },
   { key: "premium", name: "Premium", installationPrice: 35000, annualPrice: 15000, monthlyPrice: 0, userLimit: 3, features: PREMIUM_FEATURES },
   { key: "enterprise", name: "Enterprise", installationPrice: 50000, annualPrice: 20000, monthlyPrice: 0, userLimit: 10, features: ENTERPRISE_FEATURES }
 ];
@@ -18,6 +18,7 @@ export function planFeatures(plan: { key: string; features?: string[] | null }) 
   return ["premium", "enterprise"].includes(plan.key) ? [...new Set([...features, "cloudBackup"])] : features;
 }
 export async function ensureDefaultPlans() {
+  await Plan.updateOne({ key: "basic", name: /^basic$/i }, { $set: { name: "Essential" } });
   for (const plan of DEFAULT_PLANS) {
     await Plan.updateOne({ key: plan.key }, { $setOnInsert: plan }, { upsert: true });
     if (plan.key !== "basic") await Plan.updateOne({ key: plan.key, "features.0": { $exists: true } }, { $addToSet: { features: "cloudBackup" } });

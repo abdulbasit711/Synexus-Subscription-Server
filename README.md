@@ -14,7 +14,7 @@ annual support, plan changes, manual payments, and audit history.
 4. Deploy with `APP_URL=https://service.pandas.com.pk`. Sign in at `/admin`.
    Review the plan catalog, register the business/owner, explicitly select its
    support-expiry policy, and copy its activation code. Empty databases receive
-   Basic/Premium/Enterprise defaults; existing catalog entries are preserved.
+   Essential/Premium/Enterprise defaults; existing catalog entries are preserved.
 5. Existing agreements require explicit review before v2 enrollment. Existing
    activated agreements use Transfer with their restored local database.
 
