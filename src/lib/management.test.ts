@@ -10,7 +10,7 @@ import { claimInstallation, completeProvisioning, provisioningManifest } from '.
 import { issueEntitlement } from './entitlements';
 import { createActivationCode } from './activation-codes';
 import { withMongoTransaction } from './transaction';
-import { backupHost, configureBackup, machineBackupDestination, viewBackupDestination } from './backup';
+import { backupHost, configureBackup, machineBackupDestination, machineBackupStatus, viewBackupDestination } from './backup';
 import { POST as installationBackup } from '../app/api/v1/installations/backup/route';
 
 test('upgrade price differences and support boundaries', () => {
@@ -83,6 +83,7 @@ integration('Synexus transactions and provisioning', () => {
   test('per-client Atlas destinations are encrypted, private, isolated and unavailable to Basic or suspended agreements', async () => {
     process.env.SESSION_SECRET ||= 'isolated-synexus-backup-encryption-secret';
     const a = await register({ planKey: 'premium' }), b = await register({ planKey: 'enterprise' });
+    assert.deepEqual(await machineBackupStatus(a.business._id), { configured: false, enabled: false });
     const uri = 'mongodb+srv://client-user:private-password@client-a.mongodb.net/';
     assert.equal(backupHost(uri), 'client-a.mongodb.net');
     assert.throws(() => backupHost('mongodb://user:password@localhost'), /Atlas/);
@@ -93,6 +94,7 @@ integration('Synexus transactions and provisioning', () => {
     assert.ok(privateRow!.backupUriEncrypted); assert.notEqual(privateRow!.backupUriEncrypted, uri);
     assert.equal('backupUriEncrypted' in (await Business.findById(a.business._id).lean())!, false);
     assert.deepEqual(await machineBackupDestination(a.business._id), { uri, database: 'client_a' });
+    assert.deepEqual(await machineBackupStatus(a.business._id), { configured: true, enabled: true });
     assert.deepEqual(await viewBackupDestination(String(a.business._id), actor), { uri, database: 'client_a', enabled: true });
     assert.equal(await SubscriptionEvent.countDocuments({ businessId: a.business._id, type: 'backup_destination_viewed', actorId: actor }), 1);
     await assert.rejects(configureBackup(String(b.business._id), input, actor), /database name.*another client/);
@@ -110,14 +112,16 @@ integration('Synexus transactions and provisioning', () => {
     const events = await SubscriptionEvent.find({ businessId: a.business._id });
     assert.equal(JSON.stringify(events).includes('private-password'), false);
     await configureBackup(String(a.business._id), { ...input, uri: undefined, enabled: false }, actor);
+    assert.deepEqual(await machineBackupStatus(a.business._id), { configured: true, enabled: false });
     assert.equal((await viewBackupDestination(String(a.business._id), actor)).uri, uri);
     await assert.rejects(machineBackupDestination(a.business._id), /Configure/);
     // Disabled destinations stay assigned; deleting a client releases its destination.
     await assert.rejects(configureBackup(String(b.business._id), { ...input, database: 'client_a' }, actor), /another client/);
-    await deleteBusiness(String(c.business._id), { confirmName: c.business.name, reason: 'Release fixture destination' }, actor);
+    await deleteBusiness(String(c.business._id), { confirmName: String(c.business.name), reason: 'Release fixture destination' }, actor);
     const replacement = await register({ planKey: 'premium' });
     await configureBackup(String(replacement.business._id), { ...input, uri: uri.replace('client-a', 'client-c') }, actor);
     await Business.updateOne({ _id: b.business._id }, { $set: { configuredStatus: 'suspended' } });
+    assert.deepEqual(await machineBackupStatus(b.business._id), { configured: false, enabled: false });
     await assert.rejects(machineBackupDestination(b.business._id), /not active/);
     const basic = await register(); await assert.rejects(machineBackupDestination(basic.business._id), /Premium/);
   });
@@ -136,14 +140,17 @@ integration('Synexus transactions and provisioning', () => {
     const created = await register({ planKey: 'premium' });
     await configureBackup(String(created.business._id), { enabled: true, uri: 'mongodb+srv://user:password@machine-client.mongodb.net/', database: 'machine_client', reason: 'Machine backup test' }, actor);
     const installationId = await claim(created.activationCode).execute();
-    const request = () => {
-      const body = '{}', timestamp = String(Date.now()), nonce = randomUUID();
+    const request = (statusOnly = false) => {
+      const body = JSON.stringify(statusOnly ? { statusOnly: true } : {}), timestamp = String(Date.now()), nonce = randomUUID();
       const signature = sign(null, Buffer.from(`${timestamp}.${nonce}.${createHash('sha256').update(body).digest('hex')}`), pair.privateKey).toString('base64url');
       return new NextRequest('https://example.test/api/v1/installations/backup', { method: 'POST', body, headers: { 'x-installation-id': installationId, 'x-timestamp': timestamp, 'x-nonce': nonce, 'x-signature': signature } });
     };
     const response = await installationBackup(request()); assert.equal(response.status, 200);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
     assert.equal((await response.json()).data.database, 'machine_client');
+    const availability = await installationBackup(request(true));
+    assert.equal(availability.status, 200); assert.equal(availability.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual((await availability.json()).data, { configured: true, enabled: true });
     assert.equal((await installationBackup(new NextRequest('https://example.test', { method: 'POST', body: '{}', headers: { 'x-installation-id': installationId } }))).status, 401);
     await Installation.updateOne({ _id: installationId }, { $set: { status: 'revoked' } });
     assert.equal((await installationBackup(request())).status, 401);

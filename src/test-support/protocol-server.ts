@@ -10,7 +10,9 @@ import { Business, Installation, Plan, ActivationCode } from '../lib/models';
 import { POST as activate } from '../app/api/v1/installations/activate/route';
 import { POST as provisioning } from '../app/api/v1/installations/provisioning/route';
 import { POST as refresh } from '../app/api/v1/entitlements/refresh/route';
+import { POST as backup } from '../app/api/v1/installations/backup/route';
 import { z } from 'zod';
+import { backupSchema, configureBackup } from '../lib/backup';
 if (process.env.NODE_ENV !== 'test' || !process.env.MONGODB_URI?.includes('/pandas_license_test_')) throw new Error('Test adapter requires an isolated test database');
 async function main() {
 await connectDb(); await Promise.all([Business.init(), Installation.init(), Plan.init(), ActivationCode.init()]);
@@ -21,6 +23,7 @@ const server = http.createServer(async (request, response) => {
     const input = body ? JSON.parse(body) : {}; const url = new URL(request.url || '/', `http://127.0.0.1:${process.env.TEST_CLOUD_PORT}`);
     let data;
     if (url.pathname === '/__test/register') data = await registerBusiness(registrationSchema.parse(input), actor);
+    else if (url.pathname === '/__test/backup') data = await configureBackup(input.businessId, backupSchema.parse(input), actor);
     else if (url.pathname === '/__test/change-plan') data = await changePlan(input.businessId, { ...paymentSchema.parse(input), planKey: input.planKey }, actor);
     else if (url.pathname === '/__test/renew') data = await renewSupport(input.businessId, { ...paymentSchema.parse(input), terms: input.terms || 1 }, actor);
     else if (url.pathname === '/__test/update') data = await Business.findByIdAndUpdate(input.businessId, { $set: input.update, $inc: { revision: 1 } }, { new: true });
@@ -30,7 +33,7 @@ const server = http.createServer(async (request, response) => {
     else if (url.pathname === '/__test/revoke') { await Installation.updateMany({ businessId: input.businessId }, { $set: { status: 'revoked' } }); data = {}; }
     else if (url.pathname === '/__test/fault') { dropNextActivation = !!input.dropNextActivation; corruptNext = !!input.corruptNext; dropManifest = !!input.dropManifest; dropRefreshCommit = !!input.dropRefreshCommit; data = {}; }
     else {
-      const route = ({ '/api/v1/installations/activate': activate, '/api/v1/installations/provisioning': provisioning, '/api/v1/entitlements/refresh': refresh } as Record<string, (r: NextRequest) => Promise<Response>>)[url.pathname];
+      const route = ({ '/api/v1/installations/activate': activate, '/api/v1/installations/provisioning': provisioning, '/api/v1/entitlements/refresh': refresh, '/api/v1/installations/backup': backup } as Record<string, (r: NextRequest) => Promise<Response>>)[url.pathname];
       if (!route) { response.writeHead(404).end(); return; }
       if (dropManifest && url.pathname.endsWith('/provisioning') && input.action === 'manifest') { dropManifest = false; response.destroy(); return; }
       const result = await route(new NextRequest(url, { method: 'POST', headers: request.headers as Record<string, string>, body }));

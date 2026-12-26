@@ -59,6 +59,11 @@ and database in Manage; each view is audited. That business's authenticated
 installation can retrieve its destination. See `../docs/cloud-backups.md` for deployment and
 recovery instructions.
 
+The ERP shows a daily/weekly backup reminder only when its assigned destination
+is configured and enabled, and the backup is due. The authenticated installation
+can send `{ "statusOnly": true }` to `/api/v1/installations/backup` to read only
+availability flags. Browser status responses never include the connection URI.
+
 `npm test` runs unit tests. `node ../scripts/test-synexus.mjs` from this directory
 runs transactional cloud and ERP integration tests using a disposable replica set.
 `npm run build` validates the production Next.js application.

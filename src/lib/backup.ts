@@ -40,6 +40,13 @@ export async function machineBackupDestination(businessId: unknown) {
   if (!business.backupEnabled || !business.backupUriEncrypted || !business.backupDatabase) throw new Error('Configure this client’s backup destination in Synexus');
   return { uri: decryptSecret(business.backupUriEncrypted), database: business.backupDatabase };
 }
+export async function machineBackupStatus(businessId: unknown) {
+  const business = await Business.findById(businessId).select('+backupUriEncrypted');
+  const eligible = business && !business.deletedAt && business.configuredStatus !== 'suspended'
+    && ['premium', 'enterprise'].includes(business.planKey)
+    && (business.expiryPolicy !== 'read_only' || (business.supportExpiresAt && business.supportExpiresAt > new Date()));
+  return { configured: !!(eligible && business.backupUriEncrypted && business.backupDatabase), enabled: !!(eligible && business.backupEnabled) };
+}
 export async function viewBackupDestination(businessId: string, actorId: string) {
   return withMongoTransaction(async session => {
     const business = await Business.findById(businessId).select('+backupUriEncrypted').session(session);
