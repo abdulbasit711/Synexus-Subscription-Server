@@ -45,7 +45,7 @@ included in `src/app/fonts/manrope-LICENSE.txt`.
 
 Installation includes the first support year, starting at completed activation.
 Annual support expiry and ERP access are separate. Every business requires a
-successful verification every 30 days. Downgrades wait for local staff reduction.
+successful verification every 30 days. At the next successful ERP verification, downgrades automatically retain the owner and oldest active staff within the target quota and deactivate newer excess staff, preserving their history.
 Manual payment records use idempotency IDs; renewal does not remove suspension.
 Client rows provide direct Change plan and owner-only Delete actions. Deletion
 requires the exact business name and a reason, revokes installation access and
