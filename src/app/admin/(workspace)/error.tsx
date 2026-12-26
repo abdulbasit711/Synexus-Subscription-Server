@@ -1,0 +1,2 @@
+"use client";
+export default function ErrorPage({ reset }: { reset: () => void }) { return <section className="card empty-state"><span className="eyebrow">CONNECTION INTERRUPTED</span><h1>Your workspace is temporarily unavailable</h1><p className="muted">We could not load the latest information. Please retry shortly. If this continues, check the Synexus database connection.</p><button onClick={reset}>Try again</button></section>; }

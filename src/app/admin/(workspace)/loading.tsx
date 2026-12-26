@@ -1,0 +1,1 @@
+export default function Loading() { return <div className="loading-state" role="status"><div className="loading-line"/><div className="loading-line short"/><div className="skeleton-grid">{[1, 2, 3].map(i => <div className="skeleton-card" key={i}/>)}</div><span className="muted">Loading your workspace…</span></div>; }

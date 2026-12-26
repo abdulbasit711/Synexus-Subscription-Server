@@ -3,6 +3,31 @@
 Next.js control plane for PANDAS ERP activation, independent business licenses,
 annual support, plan changes, manual payments, and audit history.
 
+## Portal
+
+The public homepage explains PANDAS ERP, plan capabilities, activation, support,
+and cloud backups. It reads only public catalog fields; plan prices are available
+only inside the authenticated workspace. If catalog loading fails, the rest of
+the homepage stays available with a clear plan-information message.
+
+Administrator sign-in is at `/admin/login`; `/admin` opens the overview. The
+sidebar links to client businesses, the plan catalog, and the service guide.
+Register clients at `/admin/clients/new`. Each client has a dedicated page with
+Overview, Agreement, Payments, Installation, Backups (owners only), and History
+tabs. Business search covers the name, city, and internal reference, with filters
+for plan, agreement status, and support coverage.
+
+Viewers can inspect records. Operators can register businesses and manage
+agreements, plans, payments, and activation codes. Owners additionally manage
+transfers, deletion, and backup destinations and credential reveals. Existing
+API authorization and licensing behavior are unchanged. Historical checkout
+links explain that online checkout is disabled and do not disclose order prices.
+
+The UI bundles Manrope locally under the SIL Open Font License; attribution is
+included in `src/app/fonts/manrope-LICENSE.txt`.
+
+## Setup
+
 1. Copy `.env.example` to `.env.local`. Configure MongoDB Atlas or a replica set;
    production requires `MONGODB_TRANSACTIONS=true`.
 2. Generate an Ed25519 key pair and configure `ENTITLEMENT_PRIVATE_KEY` and
