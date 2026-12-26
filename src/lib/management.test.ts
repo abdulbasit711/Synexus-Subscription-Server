@@ -86,7 +86,7 @@ integration('Synexus transactions and provisioning', () => {
     const uri = 'mongodb+srv://client-user:private-password@client-a.mongodb.net/';
     assert.equal(backupHost(uri), 'client-a.mongodb.net');
     assert.throws(() => backupHost('mongodb://user:password@localhost'), /Atlas/);
-    const input = { enabled: true, uri, database: 'client_a', reason: 'Assign dedicated client cluster' };
+    const input = { enabled: true, uri, database: 'client_a', reason: 'Assign dedicated client database' };
     const saved = await configureBackup(String(a.business._id), input, actor);
     assert.equal(saved.configured, true); assert.equal('uri' in saved, false);
     const privateRow = await Business.findById(a.business._id).select('+backupUriEncrypted');
@@ -95,17 +95,41 @@ integration('Synexus transactions and provisioning', () => {
     assert.deepEqual(await machineBackupDestination(a.business._id), { uri, database: 'client_a' });
     assert.deepEqual(await viewBackupDestination(String(a.business._id), actor), { uri, database: 'client_a', enabled: true });
     assert.equal(await SubscriptionEvent.countDocuments({ businessId: a.business._id, type: 'backup_destination_viewed', actorId: actor }), 1);
-    await assert.rejects(configureBackup(String(b.business._id), { ...input, database: 'client_b' }, actor), /another client/);
-    await configureBackup(String(b.business._id), { ...input, uri: uri.replace('client-a', 'client-b'), database: 'client_b' }, actor);
+    await assert.rejects(configureBackup(String(b.business._id), input, actor), /database name.*another client/);
+    await assert.rejects(configureBackup(String(b.business._id), { ...input, database: 'CLIENT_A' }, actor), /database name.*another client/);
+    const sharedUri = 'mongodb+srv://second-user:second-password@CLIENT-A.MONGODB.NET/';
+    await configureBackup(String(b.business._id), { ...input, uri: sharedUri, database: 'client_b' }, actor);
+    assert.deepEqual(await machineBackupDestination(b.business._id), { uri: sharedUri, database: 'client_b' });
+    assert.deepEqual(await machineBackupDestination(a.business._id), { uri, database: 'client_a' });
+    await assert.rejects(configureBackup(String(b.business._id), { ...input, uri: undefined, database: 'client_a' }, actor), /database name.*another client/);
     assert.equal((await machineBackupDestination(b.business._id)).database, 'client_b');
+    // The same database name on a different cluster is a separate destination.
+    const c = await register({ planKey: 'premium' });
+    await configureBackup(String(c.business._id), { ...input, uri: uri.replace('client-a', 'client-c') }, actor);
+    assert.equal((await machineBackupDestination(c.business._id)).database, 'client_a');
     const events = await SubscriptionEvent.find({ businessId: a.business._id });
     assert.equal(JSON.stringify(events).includes('private-password'), false);
     await configureBackup(String(a.business._id), { ...input, uri: undefined, enabled: false }, actor);
     assert.equal((await viewBackupDestination(String(a.business._id), actor)).uri, uri);
     await assert.rejects(machineBackupDestination(a.business._id), /Configure/);
+    // Disabled destinations stay assigned; deleting a client releases its destination.
+    await assert.rejects(configureBackup(String(b.business._id), { ...input, database: 'client_a' }, actor), /another client/);
+    await deleteBusiness(String(c.business._id), { confirmName: c.business.name, reason: 'Release fixture destination' }, actor);
+    const replacement = await register({ planKey: 'premium' });
+    await configureBackup(String(replacement.business._id), { ...input, uri: uri.replace('client-a', 'client-c') }, actor);
     await Business.updateOne({ _id: b.business._id }, { $set: { configuredStatus: 'suspended' } });
     await assert.rejects(machineBackupDestination(b.business._id), /not active/);
     const basic = await register(); await assert.rejects(machineBackupDestination(basic.business._id), /Premium/);
+  });
+  test('concurrent clients cannot claim the same database on a shared Atlas cluster', async () => {
+    process.env.SESSION_SECRET ||= 'isolated-synexus-backup-encryption-secret';
+    const a = await register({ planKey: 'premium' }), b = await register({ planKey: 'premium' });
+    const input = { enabled: true, uri: 'mongodb+srv://user:password@concurrent-shared.mongodb.net/', database: 'shared_name', reason: 'Concurrent destination test' };
+    const results = await Promise.allSettled([configureBackup(String(a.business._id), input, actor), configureBackup(String(b.business._id), input, actor)]);
+    assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+    const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult;
+    assert.match(String(rejected.reason.message), /database name.*another client/);
+    assert.equal(await Business.countDocuments({ backupHost: 'concurrent-shared.mongodb.net', backupDatabase: 'shared_name', deletedAt: null }), 1);
   });
   test('backup credentials are delivered only to the matching authenticated active installation', async () => {
     process.env.SESSION_SECRET ||= 'isolated-synexus-backup-encryption-secret';

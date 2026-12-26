@@ -53,7 +53,7 @@ unused activation codes, and retains payment and audit history.
 Online checkout and EasyPaisa callbacks are disabled (HTTP 410).
 
 Premium includes weekly cloud backups; Enterprise includes daily backups. Owners
-configure each client's dedicated Atlas SRV connection and database in Manage.
+configure each client's Atlas SRV connection and database in Manage. Multiple clients can share a cluster, with a unique database name per client on that cluster (case-insensitive).
 Connections are encrypted. Synexus owners can explicitly reveal the saved URI
 and database in Manage; each view is audited. That business's authenticated
 installation can retrieve its destination. See `../docs/cloud-backups.md` for deployment and

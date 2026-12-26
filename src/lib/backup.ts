@@ -2,13 +2,14 @@ import { z } from 'zod';
 import { Business, SubscriptionEvent } from './models';
 import { encryptSecret, decryptSecret } from './secret-box';
 import { withMongoTransaction } from './transaction';
+import { backupDestinationCollation, backupDestinationConflict } from './backup-destination-index';
 
 export const backupSchema = z.object({ enabled: z.boolean(), uri: z.string().trim().max(4000).optional(),
   database: z.string().regex(/^[a-zA-Z0-9_-]{1,63}$/, 'Use a database name with letters, numbers, underscores or hyphens'), reason: z.string().trim().min(3).max(2000) });
 export function backupHost(uri: string) {
   try {
     const value = new URL(uri);
-    if (value.protocol !== 'mongodb+srv:' || !value.username || !value.password || !value.hostname.endsWith('.mongodb.net') || value.port || value.hash) throw new Error();
+    if (value.protocol !== 'mongodb+srv:' || !value.username || !value.password || !value.hostname.toLowerCase().endsWith('.mongodb.net') || value.port || value.hash) throw new Error();
     return value.hostname.toLowerCase();
   } catch { throw new Error('Enter this client’s Atlas mongodb+srv connection with its database username and password'); }
 }
@@ -19,13 +20,17 @@ export async function configureBackup(businessId: string, input: z.infer<typeof 
     if (!business || business.deletedAt) throw new Error('Business not found or deleted');
     if (input.uri) { business.backupHost = backupHost(input.uri); business.backupUriEncrypted = encryptSecret(input.uri); }
     if (input.enabled && !business.backupUriEncrypted) throw new Error('Enter this client’s Atlas connection first');
-    // Separate Atlas clusters prevent one client from consuming another's free-tier storage.
-    if (business.backupHost && await Business.exists({ _id: { $ne: business._id }, deletedAt: null, backupHost: business.backupHost }).session(session)) throw new Error('This Atlas cluster is assigned to another client. Use a separate client cluster');
+    if (business.backupHost && await Business.exists({ _id: { $ne: business._id }, deletedAt: null,
+      backupHost: business.backupHost, backupDatabase: input.database }).collation(backupDestinationCollation).session(session)) throw new Error(backupDestinationConflict);
     business.backupEnabled = input.enabled; business.backupDatabase = input.database;
     await business.save({ session });
     await SubscriptionEvent.create([{ businessId, type: 'backup_destination_configured', actorType: 'admin', actorId, reason: input.reason,
       after: { enabled: business.backupEnabled, host: business.backupHost, database: business.backupDatabase } }], { session: session || undefined });
     return { enabled: business.backupEnabled, host: business.backupHost, database: business.backupDatabase, configured: !!business.backupUriEncrypted };
+  }).catch((error: unknown) => {
+    const duplicate = error as { code?: number; keyPattern?: Record<string, number> };
+    if (duplicate.code === 11000 && duplicate.keyPattern?.backupHost && duplicate.keyPattern?.backupDatabase) throw new Error(backupDestinationConflict);
+    throw error;
   });
 }
 export async function machineBackupDestination(businessId: unknown) {

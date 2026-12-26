@@ -1,5 +1,6 @@
 import mongoose, { type Connection } from "mongoose";
 import { Business, Plan, Installation, ActivationCode, ManualPayment, MachineNonce } from './models';
+import { ensureBackupDestinationIndex } from './backup-destination-index';
 
 // Next route bundles can share globals without sharing a Mongoose connection.
 // Cache against the actual connection, and never reuse a disconnected promise.
@@ -28,6 +29,7 @@ export async function connectDb() {
       // already connecting. Wait for that connection before opening sessions.
       await connection.asPromise();
       await Promise.all([Business.init(), Plan.init(), Installation.init(), ActivationCode.init(), ManualPayment.init(), MachineNonce.init()]);
+      await ensureBackupDestinationIndex(Business.collection);
       if (connection.readyState !== 1) throw new Error("MongoDB connection is not ready");
       return mongoose;
     })().catch(error => {

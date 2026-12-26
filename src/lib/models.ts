@@ -1,5 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 import { BILLING_TYPES, PAYMENT_STATUSES, SUBSCRIPTION_STATUSES } from "./contracts";
+import { backupDestinationIndexKeys, backupDestinationIndexOptions } from './backup-destination-index';
 
 const model = <T>(name: string, schema: Schema<T>) =>
   (mongoose.models[name] as mongoose.Model<T> | undefined) || mongoose.model<T>(name, schema);
@@ -33,7 +34,7 @@ const businessSchema = new Schema({
   agreementNotes: { type: String, default: "" }, activeInstallationId: { type: Schema.Types.ObjectId, ref: "Installation", default: null }
 }, { timestamps: true });
 
-businessSchema.index({ backupHost: 1 }, { unique: true, partialFilterExpression: { backupHost: { $type: "string" }, deletedAt: null } });
+businessSchema.index(backupDestinationIndexKeys, backupDestinationIndexOptions);
 
 const installationSchema = new Schema({
   protocolVersion: { type: Number, default: 1 }, deploymentId: { type: String, default: "" },

@@ -54,4 +54,30 @@ integration('serverless database connection lifecycle', () => {
     }
     assert.equal(await SubscriptionEvent.countDocuments({ businessId: business._id }), 2);
   });
+
+  test('startup replaces the legacy cluster-only index without changing destinations or unrelated indexes', async () => {
+    await connectDb();
+    const original = await Business.create({ name: 'Legacy backup destination', planKey: 'premium', billingType: 'perpetual',
+      backupHost: 'shared-migration.mongodb.net', backupDatabase: 'original_client', backupEnabled: true });
+    await Business.collection.createIndex({ region: 1 }, { name: 'region_lookup_fixture' });
+    await Business.collection.createIndex({ backupHost: 1 }, { name: 'backupHost_1', unique: true,
+      partialFilterExpression: { backupHost: { $type: 'string' }, deletedAt: null } });
+    await Business.collection.dropIndex('unique_active_backup_destination');
+    await mongoose.disconnect(); await connectDb();
+    const indexes = await Business.collection.indexes();
+    assert.equal(indexes.some(index => index.name === 'backupHost_1'), false);
+    assert.equal(indexes.some(index => index.name === 'region_lookup_fixture'), true);
+    const replacement = indexes.find(index => index.name === 'unique_active_backup_destination');
+    assert.equal(replacement?.unique, true); assert.equal(replacement?.collation?.strength, 2);
+    assert.deepEqual(replacement?.key, { backupHost: 1, backupDatabase: 1 });
+    const preserved = await Business.findById(original._id);
+    assert.equal(preserved!.backupHost, 'shared-migration.mongodb.net'); assert.equal(preserved!.backupDatabase, 'original_client');
+    const second = await Business.create({ name: 'Second client on the same cluster', planKey: 'premium', billingType: 'perpetual',
+      backupHost: 'shared-migration.mongodb.net', backupDatabase: 'second_client' });
+    assert.ok(second._id);
+    await assert.rejects(Business.create({ name: 'Case-only collision', planKey: 'premium', billingType: 'perpetual',
+      backupHost: 'shared-migration.mongodb.net', backupDatabase: 'ORIGINAL_CLIENT' }), (error: unknown) => (error as { code?: number }).code === 11000);
+    await mongoose.disconnect(); await connectDb(); // The migration remains safe on subsequent startups.
+    assert.equal(await Business.countDocuments({ backupHost: 'shared-migration.mongodb.net' }), 2);
+  });
 });
